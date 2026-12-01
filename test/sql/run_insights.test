@@ -1,0 +1,182 @@
+# name: test/sql/run_insights.test
+# description: Pipeline operations in SQL
+# group: [sql]
+
+require duckorch
+
+statement ok
+PRAGMA orch_init;
+
+statement ok
+INSERT INTO __orch__.tasks (name, sql, inputs, outputs) VALUES
+ ('extract','select 1',[],['raw_sales']), ('transform','select 1',['raw_sales'],['clean_sales']),
+ ('publish','select 1',['clean_sales'],['report']);
+
+statement ok
+INSERT INTO __orch__.task_edges VALUES ('extract','transform'),('transform','publish'),('missing','publish');
+
+statement ok
+INSERT INTO __orch__.runs (run_id,pipeline_run_id,task_name,started_at,finished_at,status,rows_count,retry_count) VALUES
+ ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000001'::UUID,'extract','2026-01-01','2026-01-01 00:01','success',10,1),
+ ('00000000-0000-0000-0000-000000000012',NULL,'extract','2026-01-02','2026-01-02 00:01','failed',NULL,2),
+ ('00000000-0000-0000-0000-000000000013',NULL,'extract','2026-01-03','2026-01-03 00:01','failed',NULL,0);
+
+statement ok
+INSERT INTO __orch__.assets (name,freshness_lag_seconds) VALUES ('sales',3600),('empty_asset',NULL);
+
+statement ok
+INSERT INTO __orch__.asset_partitions (asset_name,partition_key) VALUES ('sales','a'),('sales','b'),('sales','c');
+
+statement ok
+INSERT INTO __orch__.asset_materializations (asset_name,partition_key,materialized_at,rows,bytes,status) VALUES
+ ('sales','a','2026-01-01',10,100,'success'),('sales','a','2026-01-02',14,160,'success'),
+ ('sales','b','2026-01-02',NULL,NULL,'failed');
+
+statement ok
+INSERT INTO __orch__.asset_checks (asset_name,check_name,severity) VALUES ('sales','volume','warn');
+
+statement ok
+INSERT INTO __orch__.asset_check_results (asset_name,check_name,executed_at,status,actual_value) VALUES
+ ('sales','volume','2026-01-01','pass','1'),('sales','volume','2026-01-02','fail','0'),
+ ('sales','volume','2026-01-03','fail','0'),('sales','volume','2026-01-04','pass','1');
+
+statement ok
+INSERT INTO __orch__.ingest_schemas (dataset,version,schema_hash) VALUES ('raw_sales',2,'v2');
+
+statement ok
+INSERT INTO __orch__.ingest_schema_changes (dataset,version,change_kind,column_name) VALUES ('raw_sales',2,'column_added','discount');
+
+# orch_run_history
+query I
+SELECT ((SELECT count(*) FROM orch_run_history('extract', TIMESTAMP '2026-01-01', TIMESTAMP '2026-02-01')) = 3)::INTEGER;
+----
+1
+
+# orch_latest_runs
+query I
+SELECT ((SELECT count(*) FROM orch_latest_runs() WHERE run_id IS NULL) = 2)::INTEGER;
+----
+1
+
+# orch_run_daily
+query I
+SELECT ((SELECT sum(runs) FROM orch_run_daily(TIMESTAMP '2026-01-01', TIMESTAMP '2026-02-01') WHERE status='failed') = 2)::INTEGER;
+----
+1
+
+# orch_duration_profile
+query I
+SELECT ((SELECT max_seconds FROM orch_duration_profile(TIMESTAMP '2026-01-01', TIMESTAMP '2026-02-01') WHERE task_name='extract') = 60)::INTEGER;
+----
+1
+
+# orch_failure_streaks
+query I
+SELECT ((SELECT consecutive_failures FROM orch_failure_streaks() WHERE task_name='extract') = 2)::INTEGER;
+----
+1
+
+# orch_retry_summary
+query I
+SELECT ((SELECT retries FROM orch_retry_summary(TIMESTAMP '2026-01-01', TIMESTAMP '2026-02-01') WHERE task_name='extract') = 3)::INTEGER;
+----
+1
+
+# orch_active_at
+query I
+SELECT ((SELECT count(*) FROM orch_active_at(TIMESTAMP '2026-01-01 00:00:30')) = 1)::INTEGER;
+----
+1
+
+# orch_pipeline_summary
+query I
+SELECT ((SELECT tasks = 1 AND failures = 0 AND reported_rows = 10 FROM orch_pipeline_summary('00000000-0000-0000-0000-000000000001'::UUID)))::INTEGER;
+----
+1
+
+# orch_task_ancestors
+query I
+SELECT ((SELECT list(task_name ORDER BY task_name) FROM orch_task_ancestors('publish')) = ['extract','transform'])::INTEGER;
+----
+1
+
+# orch_task_descendants
+query I
+SELECT ((SELECT list(task_name ORDER BY task_name) FROM orch_task_descendants('extract')) = ['publish','transform'])::INTEGER;
+----
+1
+
+# orch_ready_tasks
+query I
+SELECT ((SELECT list(task_name ORDER BY task_name) FROM orch_ready_tasks('00000000-0000-0000-0000-000000000001'::UUID)) = ['transform'])::INTEGER;
+----
+1
+
+# orch_orphan_edges
+query I
+SELECT ((SELECT upstream FROM orch_orphan_edges()) = 'missing')::INTEGER;
+----
+1
+
+# orch_asset_freshness
+query I
+SELECT ((SELECT freshness FROM orch_asset_freshness(TIMESTAMP '2026-01-03') WHERE asset_name='sales') = 'stale')::INTEGER;
+----
+1
+
+# orch_partition_backlog
+query I
+SELECT ((SELECT list(partition_key ORDER BY partition_key) FROM orch_partition_backlog('sales')) = ['b','c'])::INTEGER;
+----
+1
+
+# orch_partition_coverage
+query I
+SELECT ((SELECT registered=3 AND successful=1 AND failed=1 AND unattempted=1 FROM orch_partition_coverage() WHERE asset_name='sales'))::INTEGER;
+----
+1
+
+# orch_materialization_deltas
+query I
+SELECT ((SELECT max(row_delta) FROM orch_materialization_deltas('sales', 'a')) = 4)::INTEGER;
+----
+1
+
+# orch_check_failures
+query I
+SELECT ((SELECT actual_value FROM orch_check_failures(TIMESTAMP '2026-01-03') WHERE check_name='volume') = '0')::INTEGER;
+----
+1
+
+# orch_check_transitions
+query I
+SELECT ((SELECT count(*) FROM orch_check_transitions('sales', 'volume')) = 2)::INTEGER;
+----
+1
+
+# orch_dataset_consumers
+query I
+SELECT ((SELECT task_name FROM orch_dataset_consumers('raw_sales')) = 'transform')::INTEGER;
+----
+1
+
+# orch_schema_drift
+query I
+SELECT ((SELECT column_name FROM orch_schema_drift('raw_sales', 1)) = 'discount')::INTEGER;
+----
+1
+
+query I
+SELECT ((SELECT count(*) FROM orch_active_at(TIMESTAMP '2026-01-01 00:01')) = 0)::INTEGER;
+----
+1
+
+query I
+SELECT ((SELECT registered FROM orch_partition_coverage() WHERE asset_name='empty_asset') = 0)::INTEGER;
+----
+1
+
+query I
+SELECT ((SELECT count(*) FROM orch_task_ancestors('unknown')) = 0)::INTEGER;
+----
+1

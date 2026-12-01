@@ -71,6 +71,7 @@ class DateWindow:
 
 class PartitionGrain(Enum):
     DAY = "day"
+    WEEK = "week"
     MONTH = "month"
     ALL = "all"
 
@@ -304,6 +305,11 @@ class ChangeWindowPlanner:
             return window
         if grain is PartitionGrain.ALL:
             return self._horizon
+        if grain is PartitionGrain.WEEK:
+            # Monday is weekday 0. An exclusive end on Monday is already aligned.
+            before = min(window.start.weekday(), (window.start - self._horizon.start).days)
+            after = min(-window.end.weekday() % 7, (self._horizon.end - window.end).days)
+            return DateWindow(window.start - timedelta(days=before), window.end + timedelta(days=after))
 
         start = window.start.replace(day=1)
         end = window.end

@@ -6,6 +6,36 @@ from duckorch_embedded import ChangeWindowPlanner, DateWindow, PartitionGrain
 
 
 class ChangeWindowTests(unittest.TestCase):
+    def test_week_partition_crosses_year_and_propagates_to_months(self):
+        horizon = DateWindow(date(2025, 12, 20), date(2026, 2, 10))
+        planner = ChangeWindowPlanner({"raw": {}, "weekly": {"raw": PartitionGrain.WEEK},
+                                      "monthly": {"weekly": PartitionGrain.MONTH}}, horizon)
+        changed = DateWindow(date(2025, 12, 31), date(2026, 1, 5))
+        plan = planner.affected("raw", changed)
+        self.assertEqual(plan, {"weekly": (DateWindow(date(2025, 12, 29), date(2026, 1, 5)),),
+                                "monthly": (DateWindow(horizon.start, date(2026, 2, 1)),)})
+        steps = list(planner.explain({"raw": [changed]}, tenant_id="test"))
+        self.assertEqual(steps[1].reason, "week")
+        with duckdb.connect() as db:
+            # Compare every day selected by the planner with DuckDB's calendar weeks.
+            expected = db.execute("""
+                SELECT d::DATE FROM range(?::DATE, ?::DATE, INTERVAL 1 DAY) t(d)
+                WHERE date_trunc('week', d) IN (
+                    SELECT date_trunc('week', day) FROM range(?::DATE, ?::DATE, INTERVAL 1 DAY) s(day)
+                ) ORDER BY d
+            """, [horizon.start, horizon.end, changed.start, changed.end]).fetchall()
+        span, = plan["weekly"]
+        self.assertEqual([d for (d,) in expected],
+                         [date.fromordinal(n) for n in range(span.start.toordinal(), span.end.toordinal())])
+
+    def test_week_partition_clips_at_date_limits(self):
+        horizon = DateWindow(date.min, date.max)
+        planner = ChangeWindowPlanner({"raw": {}, "weekly": {"raw": PartitionGrain.WEEK}}, horizon)
+        windows = planner.affected_many({"raw": [DateWindow(date.min, date(1, 1, 2)),
+                                                DateWindow(date(9999, 12, 30), date.max)]})
+        self.assertEqual(windows["weekly"], (DateWindow(date.min, date(1, 1, 8)),
+                                             DateWindow(date(9999, 12, 27), date.max)))
+
     def test_rolling_windows_merge_by_model_and_match_full_rebuild(self):
         from duckorch_embedded import RollingDependency
 

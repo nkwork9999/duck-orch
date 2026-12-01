@@ -223,6 +223,9 @@ upstream changes.
 
 `pending_ranges(model_id, start, end)` merges adjacent pending days into half-open intervals. For downstream invalidation, construct `ChangeWindowPlanner(dependencies, horizon)` with a registered graph, a `DateWindow`, and a `PartitionGrain` for each edge. Its `affected(source_id, changed_window)` method returns downstream windows clipped to the retained horizon. Planning is read-only.
 
+Use `PartitionGrain.WEEK` for a model grouped by `date_trunc('week', day)`. A correction on
+January 1, 2026 marks the week from December 29 through January 4 for recalculation.
+
 Use `GenerationCoverage(connection, models)` when workers need durable reservations.
 `enqueue(model_id, generation, DateWindow(start, end))` atomically returns claims for gaps in the requested interval.
 It considers both completed work and outstanding claims for the same asset and generation. Call
@@ -591,3 +594,7 @@ duckOrch's positioning is "**laptop-sized Asset orchestrator with cloud-grade
 semantics**." It is not trying to replace Airflow / Dagster / Snowflake at
 enterprise scale; it is trying to deliver their best ideas in a single
 `LOAD duckorch;` you can run on a plane.
+
+## Pipeline operations in SQL
+
+The extension includes 20 additional SQL functions. [Function reference and examples](docs/run_insights.md)
