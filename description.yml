@@ -1,7 +1,7 @@
 extension:
   name: duckorch
   description: Asset-centric data orchestration with JSON ingestion, partitions, declarative automation sensor, Snowflake-compatible CREATE DYNAMIC ASSET, MCP server, lineage and OpenLineage emission — all on DuckDB
-  version: 0.3.1
+  version: 0.4.0
   language: C++
   build: cmake
   license: MIT
@@ -143,3 +143,6 @@ docs:
     days and propagates changes across registered dependencies using half-open date
     windows. Applications provide a tenant-scoped DuckDB connection and a mapping of model
     IDs to asset names.
+
+    Pipeline operations in SQL is available directly after LOAD.
+    [SQL reference and examples](https://github.com/nkwork9999/duck-orch/blob/main/docs/run_insights.md).

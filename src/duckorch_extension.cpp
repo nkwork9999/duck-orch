@@ -1,5 +1,8 @@
 #define DUCKDB_EXTENSION_MAIN
 
+#include "run_insights_sql.hpp"
+#include "duckdb/parser/statement/create_statement.hpp"
+#include "duckdb/parser/parsed_data/create_macro_info.hpp"
 #include "duckorch_extension.hpp"
 #include "duckorch.h"
 
@@ -4982,7 +4985,18 @@ static PragmaFunction IngestPragma(const char *name, pragma_query_t query, vecto
 	return PragmaFunction::PragmaCall(name, query, std::move(signature));
 }
 
+static void RegisterFeatureMacros(ExtensionLoader &loader) {
+	Connection connection(loader.GetDatabaseInstance());
+	for (auto &statement : connection.ExtractStatements(DUCKORCH_FEATURE_SQL)) {
+		auto &info = statement->Cast<CreateStatement>().info->Cast<CreateMacroInfo>();
+		info.internal = true;
+		info.temporary = true;
+		loader.RegisterFunction(info);
+	}
+}
+
 static void LoadInternal(ExtensionLoader &loader) {
+	RegisterFeatureMacros(loader);
 	auto &config = loader.GetDatabaseInstance().config;
 	config.AddExtensionOption("orch_openlineage_url",
 	                          "OpenLineage backend URL (e.g. http://localhost:5000/api/v1/lineage)",
@@ -5177,7 +5191,7 @@ std::string DuckorchExtension::Version() const {
 #ifdef EXT_VERSION_DUCKORCH
 	return EXT_VERSION_DUCKORCH;
 #else
-	return "0.3.1";
+	return "0.4.0";
 #endif
 }
 

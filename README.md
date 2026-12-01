@@ -594,3 +594,7 @@ duckOrch's positioning is "**laptop-sized Asset orchestrator with cloud-grade
 semantics**." It is not trying to replace Airflow / Dagster / Snowflake at
 enterprise scale; it is trying to deliver their best ideas in a single
 `LOAD duckorch;` you can run on a plane.
+
+## Pipeline operations in SQL
+
+The extension includes 20 additional SQL functions. [Function reference and examples](docs/run_insights.md)
